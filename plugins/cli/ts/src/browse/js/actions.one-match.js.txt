@@ -13,7 +13,19 @@
       throw error;
     }
   };
-  const own = (node) => [...node.childNodes].map((child) => (child.nodeType === 3 ? child.data : child.nodeType === 1 && !child.matches("input, select, textarea") && child.getClientRects().length ? own(child) : "")).join("");
+  const texts = new Map();
+  const own = (node) => {
+    if (!texts.has(node)) {
+      let text = node.innerText != null ? node.innerText : node.textContent;
+      for (const inner of node.querySelectorAll("select")) {
+        const shown = inner.innerText || "";
+        const at = shown ? text.lastIndexOf(shown) : -1;
+        if (at >= 0) text = text.slice(0, at) + " " + text.slice(at + shown.length);
+      }
+      texts.set(node, text);
+    }
+    return texts.get(node);
+  };
   const labels = (el) => [el.getAttribute("aria-label"), ...(el.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => id && document.getElementById(id)).filter(Boolean).map(own), ...[...(el.labels || [])].map(own)].filter(Boolean);
   const everywhere = () => {
     const out = [];

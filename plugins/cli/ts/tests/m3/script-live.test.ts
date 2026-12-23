@@ -32,6 +32,7 @@ const TIES: Record<string, string> = {
   "/country.html": `<label>Country <select><option>x</option><option>US</option></select></label><label>Country code <select><option>x</option><option>US</option></select></label>`,
   "/hidden-country.html": `<label style="display:none">Country <select><option>x</option><option>US</option></select></label><label>Country code <input id="code"></label>`,
   "/suffix.html": `<span id="l1">Save<span style="display:none"> now</span></span><button aria-labelledby="l1" onclick="hits.push('save')"></button><button onclick="hits.push('draft')">Save as draft</button><script>hits = []</script>`,
+  "/spacing.html": `<label for="a"><div>Email</div><div>address</div></label><input id="a"><label for="b">Email</label><input id="b">`,
   "/mixed.html": `<button onclick="hits.push('light')">Go</button><div></div><script>hits = []; const b = document.createElement('button'); b.textContent = 'Go'; b.onclick = () => hits.push('shadow'); document.querySelector('div').attachShadow({ mode: 'open' }).append(b)</script>`,
   "/repair.html": `<label>Email confirmation <input id="confirm"></label><label>Email <input id="email"></label><label>Other <input id="other"></label>
 <script>document.getElementById('other').addEventListener('input', () => { const next = document.createElement('input'); next.id = 'email'; document.getElementById('email').replaceWith(next); }, { once: true })</script>`,
@@ -303,6 +304,7 @@ describe.skipIf(!CHROME)("browse script against headless Chrome", () => {
     expect(await run("/country.html", "return [await tried(() => page.getByRole('combobox', { name: 'Country' }).selectOption('US')), await page.$$eval('select', (all) => all.map((el) => el.value))];")).toEqual(["ok", ["US", "x"]]);
     expect(await run("/hidden-country.html", "return [await tried(() => page.fill('Country', 'US')), await page.$$eval('select, input', (all) => all.map((el) => el.value))];")).toEqual(["ok", ["x", "US"]]);
     expect(await run("/suffix.html", "return [await tried(() => page.getByRole('button', { name: 'Save' }).click()), await page.evaluate(() => hits)];")).toEqual(["ok", ["save"]]);
+    expect(await run("/spacing.html", "return [await tried(() => page.fill('Email address', 'me@example.com')), await page.$$eval('input', (all) => all.map((el) => el.value))];")).toEqual(["ok", ["me@example.com", ""]]);
     expect(await run("/mixed.html", "return [await tried(() => page.locator('button').click()), await page.evaluate(() => hits), await page.locator('button').count()];")).toEqual(["ok", ["light"], 1]);
     expect(await run("/repair.html", "return [await tried(() => page.fillForm([[page.getByRole('textbox', { name: 'Email' }), 'me@example.com'], ['#other', 'x']])), await page.$$eval('input', (all) => all.map((el) => el.value))];")).toEqual(["ok", ["", "me@example.com", "x"]]);
     expect((await browse(["open", `${origin}/named.html`])).status).toBe(0);
