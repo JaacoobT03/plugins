@@ -13,20 +13,12 @@
       throw error;
     }
   };
-  const texts = new Map();
-  const own = (node) => {
-    if (!texts.has(node)) {
-      let text = node.innerText != null ? node.innerText : node.textContent;
-      for (const inner of node.querySelectorAll("select")) {
-        const shown = inner.innerText || "";
-        const at = shown ? text.lastIndexOf(shown) : -1;
-        if (at >= 0) text = text.slice(0, at) + " " + text.slice(at + shown.length);
-      }
-      texts.set(node, text);
-    }
-    return texts.get(node);
+  const mine = (el, text) => {
+    const options = el.tagName === "SELECT" ? el.innerText || "" : "";
+    const at = options ? text.lastIndexOf(options) : -1;
+    return at < 0 ? text : text.slice(0, at) + " " + text.slice(at + options.length);
   };
-  const labels = (el) => [el.getAttribute("aria-label"), ...(el.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => id && document.getElementById(id)).filter(Boolean).map(own), ...[...(el.labels || [])].map(own)].filter(Boolean);
+  const labels = (el) => ardiaBrowse.labelText(el).map((text) => mine(el, text));
   const everywhere = () => {
     const out = [];
     const walk = (node) => { for (const el of node.querySelectorAll("*")) { out.push(el); if (el.shadowRoot) walk(el.shadowRoot); } };
@@ -63,7 +55,7 @@
   const byName = /^role=[A-Za-z]+\[name=(["'])(.*)\1\]$/s.exec(final);
   const byText = /^text=(?!["'])(.+)$/s.exec(final);
   const wanted = explicit ? null : byName ? byName[2] : byText ? byText[1].trim() : null;
-  const nameOf = (el) => (byName ? el.getAttribute("aria-label") || labels(el).join(" ") || ardiaBrowse.accessibleText(el) : el.innerText != null ? el.innerText : el.textContent);
+  const nameOf = (el) => (byName ? mine(el, ardiaBrowse.accessibleText(el)) : el.innerText != null ? el.innerText : el.textContent);
   const same = wanted === null || pool.length < 2 ? [] : pool.filter((el) => plain(nameOf(el)) === plain(wanted));
   const found = same.length ? same : pool;
   found.summary = [found.length, same.length ? "exact" : wanted === null ? "match" : "partial", wanted, role ? role[1].toLowerCase() : null];
