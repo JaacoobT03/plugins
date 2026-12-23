@@ -116,15 +116,18 @@ async function oneMatch(ctx: Ctx, page: Page, selector: string, element: Element
   if (parseRef(selector) !== null) return element;
   const frame = (ctx.state.frameFor(page) || page.mainFrame) as string;
   const label = LABEL_FALLBACK.has(ctx.command) && labelShaped(selector) ? { first: preferLabelFirst(selector, explicitSelector), fields: FIELD_CONTROL_SELECTOR } : null;
-  let remote: unknown;
-  try {
-    remote = await page.call(ACTIONS_ONE_MATCH, [selector, label, ...(await pierce.shadowRoots(page, frame))], { frame, byValue: false, read: true });
-  } catch (error) {
-    if (error instanceof BrowseError && error.code === "page_script_error") return element;
-    throw error;
+  const done = ctx.command === "click" || ctx.command === "dblclick" ? "clicked" : "done";
+  const matches = async (roots: Element[]): Promise<[unknown, Element[]]> => {
+    const remote = await page.call(ACTIONS_ONE_MATCH, [selector, label, ...roots], { frame, byValue: false, read: true });
+    return [remote, await page.elementsFrom(remote, frame, selector, MAX_LISTED)];
+  };
+  let [remote, found] = await matches([]);
+  if (found.length === 0) {
+    const roots = await pierce.shadowRoots(page, frame);
+    if (roots.length > 0) [remote, found] = await matches(roots);
   }
-  const found = await page.elementsFrom(remote, frame, selector, MAX_LISTED);
-  if (found.length < 2) return found[0] ?? element;
+  if (found.length === 0) throw new BrowseError(`${selector} stopped matching while it was checked, so nothing was ${done}. Check the page and try again`, null, "not_found");
+  if (found.length === 1) return found[0] as Element;
   const summary = await page.send("Runtime.callFunctionOn", { objectId: (remote as Record<string, unknown>)["objectId"], functionDeclaration: "function () { return this.summary; }", returnByValue: true }, { session: page.sessionFor(frame) });
   const [count, how, wanted, role] = (summary["result"] as Record<string, unknown>)["value"] as [number, string, string | null, string | null];
   const shown = role === null ? "element" : (ROLE_NAMES[role] ?? role);
@@ -139,7 +142,7 @@ async function oneMatch(ctx: Ctx, page: Page, selector: string, element: Element
   const named = role === null ? ["show exactly", "contain the text"] : ["are named exactly", "have names containing"];
   const said = wanted === null ? `match ${selector.length > 60 ? "this locator" : `"${selector}"`}` : `${how === "exact" ? named[0] : named[1]} "${wanted}"`;
   const fix = how === "partial" ? "Use the full name, .first(), .last() or .nth(n), or one of their refs" : "Use .first(), .last() or .nth(n), or one of their refs";
-  throw ambiguousMatch(`${count} ${shown}s ${said}${more}`, ctx.command === "click" || ctx.command === "dblclick" ? "clicked" : "done", fix, shown, listed);
+  throw ambiguousMatch(`${count} ${shown}s ${said}${more}`, done, fix, shown, listed);
 }
 
 export async function resolve(ctx: Ctx, selector: string, explicitSelector = false, within: string | null = null): Promise<[Page, Element]> {

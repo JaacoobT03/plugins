@@ -30,17 +30,15 @@
       [fields.filter((el) => el.hasAttribute("placeholder")), (el) => ardiaBrowse.matchRank(el.getAttribute("placeholder"), selector, false)],
       [fields.filter((el) => el.hasAttribute("name")), (el) => ardiaBrowse.matchRank(el.getAttribute("name"), selector, true)],
     ];
+    const top = (ranked) => ranked.filter(([, level]) => level === Math.max(0, ...ranked.map(([, best]) => best))).map(([el]) => el);
+    let hidden = [];
     for (const [candidates, rank] of stages) {
-      let best = 0;
-      let picked = [];
-      for (const el of candidates) {
-        const level = rank(el);
-        if (level > best) { best = level; picked = [el]; } else if (level && level === best) picked.push(el);
-      }
-      picked = picked.filter((el) => el.matches(label.fields));
-      if (picked.length) return picked;
+      const ranked = candidates.filter((el) => el.matches(label.fields)).map((el) => [el, rank(el)]).filter(([, level]) => level > 0);
+      const shown = top(ranked.filter(([el]) => ardiaBrowse.visible(el)));
+      if (shown.length) return shown;
+      if (!hidden.length) hidden = top(ranked);
     }
-    return [];
+    return hidden;
   };
   let all = label && label.first ? byLabel() : [];
   if (!all.length) all = bySelector();
