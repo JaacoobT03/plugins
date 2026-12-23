@@ -1,19 +1,61 @@
-(selector, elements) => {
+(selector, label, ...roots) => {
   const chain = ardiaBrowse.chainParts(selector);
   const last = chain[chain.length - 1];
-  const all = ardiaBrowse.queryAll(selector);
   const explicit = /^nth=-?\d+$/.test(last);
+  const plain = (text) => String(text == null ? "" : text).replace(/\s+/g, " ").trim().toLowerCase();
+  const bySelector = () => {
+    try {
+      const light = ardiaBrowse.queryAll(selector, document);
+      if (light.length || /^(\/\/|\(\/\/|xpath=)/.test(chain[0])) return light;
+      return [...new Set(roots.flatMap((root) => ardiaBrowse.queryAll(selector, root)))];
+    } catch (error) {
+      if (label) return [];
+      throw error;
+    }
+  };
+  const own = (node) => { const copy = node.cloneNode(true); for (const inner of copy.querySelectorAll("input, select, textarea")) inner.remove(); return copy.textContent; };
+  const labels = (el) => [el.getAttribute("aria-label"), ...(el.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => id && document.getElementById(id)).filter(Boolean).map(own), ...[...(el.labels || [])].map(own)].filter(Boolean);
+  const everywhere = () => {
+    const out = [];
+    const walk = (node) => { for (const el of node.querySelectorAll("*")) { out.push(el); if (el.shadowRoot) walk(el.shadowRoot); } };
+    walk(document);
+    return out;
+  };
+  const byLabel = () => {
+    if (!label) return [];
+    const fields = everywhere();
+    const stages = [
+      [fields, (el) => Math.max(0, ...labels(el).map((t) => ardiaBrowse.matchRank(t, selector, true)))],
+      [fields, (el) => Math.max(0, ...labels(el).map((t) => ardiaBrowse.matchRank(t, selector, false)))],
+      [fields.filter((el) => el.hasAttribute("placeholder")), (el) => ardiaBrowse.matchRank(el.getAttribute("placeholder"), selector, false)],
+      [fields.filter((el) => el.hasAttribute("name")), (el) => ardiaBrowse.matchRank(el.getAttribute("name"), selector, true)],
+    ];
+    for (const [candidates, rank] of stages) {
+      let best = 0;
+      let picked = [];
+      for (const el of candidates) {
+        const level = rank(el);
+        if (level > best) { best = level; picked = [el]; } else if (level && level === best) picked.push(el);
+      }
+      picked = picked.filter((el) => el.matches(label.fields));
+      if (picked.length) return picked;
+    }
+    return [];
+  };
+  let all = label && label.first ? byLabel() : [];
+  if (!all.length) all = bySelector();
+  if (!all.length && label && !label.first) all = byLabel();
   const shown = all.filter((el) => ardiaBrowse.visible(el));
   const pool = explicit ? all.slice(0, 1) : shown.length ? shown : all;
   const named = chain.filter((part) => !/^xpath=self::/.test(part));
-  const role = /^role=([A-Za-z]+)/.exec(named[named.length - 1] || "");
-  const byName = /^role=[A-Za-z]+\[name=(["'])(.*)\1\]$/s.exec(last);
-  const byText = /^text=(?!["'])(.+)$/s.exec(last);
+  const final = named[named.length - 1] || "";
+  const role = /^role=([A-Za-z]+)/.exec(final);
+  const byName = /^role=[A-Za-z]+\[name=(["'])(.*)\1\]$/s.exec(final);
+  const byText = /^text=(?!["'])(.+)$/s.exec(final);
   const wanted = explicit ? null : byName ? byName[2] : byText ? byText[1].trim() : null;
-  const plain = (text) => String(text == null ? "" : text).replace(/\s+/g, " ").trim().toLowerCase();
-  const nameOf = (el) => (byName ? ardiaBrowse.accessibleText(el) : el.innerText != null ? el.innerText : el.textContent);
+  const nameOf = (el) => (byName ? el.getAttribute("aria-label") || labels(el).join(" ") || ardiaBrowse.accessibleText(el) : el.innerText != null ? el.innerText : el.textContent);
   const same = wanted === null || pool.length < 2 ? [] : pool.filter((el) => plain(nameOf(el)) === plain(wanted));
   const found = same.length ? same : pool;
-  if (elements) return found;
-  return [found.length, same.length ? "exact" : wanted === null ? "match" : "partial", wanted, role ? role[1].toLowerCase() : null];
+  found.summary = [found.length, same.length ? "exact" : wanted === null ? "match" : "partial", wanted, role ? role[1].toLowerCase() : null];
+  return found;
 }
