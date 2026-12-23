@@ -13,7 +13,7 @@
       throw error;
     }
   };
-  const own = (node) => { const copy = node.cloneNode(true); for (const inner of copy.querySelectorAll("input, select, textarea")) inner.remove(); return copy.textContent; };
+  const own = (node) => [...node.childNodes].map((child) => (child.nodeType === 3 ? child.data : child.nodeType === 1 && !child.matches("input, select, textarea") && child.getClientRects().length ? own(child) : "")).join("");
   const labels = (el) => [el.getAttribute("aria-label"), ...(el.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => id && document.getElementById(id)).filter(Boolean).map(own), ...[...(el.labels || [])].map(own)].filter(Boolean);
   const everywhere = () => {
     const out = [];
@@ -30,7 +30,7 @@
       [fields.filter((el) => el.hasAttribute("placeholder")), (el) => ardiaBrowse.matchRank(el.getAttribute("placeholder"), selector, false)],
       [fields.filter((el) => el.hasAttribute("name")), (el) => ardiaBrowse.matchRank(el.getAttribute("name"), selector, true)],
     ];
-    const top = (ranked) => ranked.filter(([, level]) => level === Math.max(0, ...ranked.map(([, best]) => best))).map(([el]) => el);
+    const top = (ranked) => { const best = ranked.reduce((most, [, level]) => Math.max(most, level), 0); return ranked.filter(([, level]) => level === best).map(([el]) => el); };
     let hidden = [];
     for (const [candidates, rank] of stages) {
       const ranked = candidates.filter((el) => el.matches(label.fields)).map((el) => [el, rank(el)]).filter(([, level]) => level > 0);
