@@ -15,6 +15,14 @@ const ROWS = Array.from({ length: 30 }, (_, i) => `<article data-task="${i % 3 =
 const PAGE = `<!doctype html><title>Models</title><button id="filter" onclick="fetch('/ok.json').then(() => { for (const a of document.querySelectorAll('article')) a.hidden = a.dataset.task !== 'text'; document.body.insertAdjacentHTML('beforeend', '<p id=done>filtered</p>'); })">Text only</button>
 <main>${ROWS}</main><iframe src="/frame.html"></iframe>`;
 const FRAME = "<!doctype html><ul><li>params: 7B</li><li>license: apache-2.0</li></ul>";
+const CHOICES = `<!doctype html><title>Choices</title>
+<button onclick="hits.push('save as draft')">Save as draft</button><button onclick="hits.push('save')">Save</button>
+<button onclick="hits.push('approve invoice')">Approve</button><button onclick="hits.push('approve refund')">Approve</button>
+<label>Email confirmation <input id="confirm"></label><label>Email <input id="email"></label>
+<label>Phone <input id="home"></label><label>Phone <input id="work"></label>
+<label><input type="checkbox" id="terms">Agree</label><label><input type="checkbox" id="news">Agree</label>
+<select id="first"><option>S</option><option>M</option></select><select id="second"><option>S</option><option>M</option></select>
+<script>hits = []</script>`;
 
 let root = "";
 let chrome: ChildProcess | null = null;
@@ -59,7 +67,7 @@ describe.skipIf(!CHROME)("browse script against headless Chrome", () => {
     fs.mkdirSync(path.join(root, "home"));
     fs.mkdirSync(path.join(root, "data"), { mode: 0o700 });
     server = http.createServer((request, response) => {
-      const body = request.url === "/frame.html" ? FRAME : request.url === "/ok.json" ? "{}" : PAGE;
+      const body = request.url === "/frame.html" ? FRAME : request.url === "/choices.html" ? CHOICES : request.url === "/ok.json" ? "{}" : PAGE;
       response.writeHead(200, { "content-type": request.url === "/ok.json" ? "application/json" : "text/html" });
       response.end(body);
     });
@@ -218,5 +226,55 @@ describe.skipIf(!CHROME)("browse script against headless Chrome", () => {
     const next = await script("return [state.rows, await page.title()];", "--json");
     expect(next.status).toBe(0);
     expect(JSON.parse(next.out).data.value).toEqual([[1, 2], "Models"]);
+  });
+
+  test("a locator action takes the exact name over a partial one and refuses several matches", async () => {
+    expect((await browse(["open", `${origin}/choices.html`])).status).toBe(0);
+    const done = await script(`
+      const tried = async (act) => { try { await act(); return 'ok'; } catch (e) { return e.code + ': ' + e.message.split('\\n')[0]; } };
+      const clicked = () => page.evaluate(() => hits.splice(0));
+      const values = () => page.$$eval('input, select', (all) => all.map((el) => el.type === 'checkbox' ? el.checked : el.value));
+      const out = [];
+      for (const act of [
+        () => page.getByRole('button', { name: 'Save' }).click(),
+        () => page.getByText('Save').click(),
+        () => page.getByRole('button', { name: 'Approve' }).click(),
+        () => page.getByRole('button', { name: 'Approve', exact: true }).click(),
+        () => page.getByRole('button', { name: 'Approve' }).nth(1).click(),
+        () => page.getByRole('button', { name: 'Approve' }).first().click(),
+      ]) out.push([await tried(act), await clicked()]);
+      for (const act of [
+        () => page.getByRole('textbox', { name: 'Email' }).fill('me@example.com'),
+        () => page.getByLabel('Phone').fill('555'),
+        () => page.getByRole('checkbox', { name: 'Agree' }).check(),
+        () => page.locator('select').selectOption('M'),
+      ]) out.push(await tried(act));
+      out.push(await values(), await page.getByRole('button', { name: 'Approve' }).count(), await page.getByRole('button', { name: 'Save' }).text());
+      return out;
+    `, "--json");
+    expect(done.status).toBe(0);
+    const tie = "Use .first(), .last() or .nth(n), or one of their refs:";
+    expect(JSON.parse(done.out).data.value).toEqual([
+      ["ok", ["save"]],
+      ["ok", ["save"]],
+      [`ambiguous: 2 buttons are named exactly "Approve", so nothing was clicked. ${tie}`, []],
+      [`ambiguous: 2 buttons match this locator, so nothing was clicked. ${tie}`, []],
+      ["ok", ["approve refund"]],
+      ["ok", ["approve invoice"]],
+      "ok",
+      `ambiguous: 2 elements match this locator, so nothing was done. ${tie}`,
+      `ambiguous: 2 checkboxs are named exactly "Agree", so nothing was done. ${tie}`,
+      `ambiguous: 2 elements match "select", so nothing was done. ${tie}`,
+      ["", "me@example.com", "", "", false, false, "S", "S"],
+      2,
+      "Save as draft",
+    ]);
+  });
+
+  test("a plain click on a selector that matches several still takes the first", async () => {
+    expect((await browse(["open", `${origin}/choices.html`])).status).toBe(0);
+    expect((await browse(["click", "button"])).status).toBe(0);
+    const clicked = await script("return await page.evaluate(() => hits);", "--json");
+    expect(JSON.parse(clicked.out).data.value).toEqual(["save as draft"]);
   });
 });

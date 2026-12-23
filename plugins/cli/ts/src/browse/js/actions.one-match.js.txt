@@ -1,0 +1,19 @@
+(selector, elements) => {
+  const chain = ardiaBrowse.chainParts(selector);
+  const last = chain[chain.length - 1];
+  const all = ardiaBrowse.queryAll(selector);
+  const explicit = /^nth=-?\d+$/.test(last);
+  const shown = all.filter((el) => ardiaBrowse.visible(el));
+  const pool = explicit ? all.slice(0, 1) : shown.length ? shown : all;
+  const named = chain.filter((part) => !/^xpath=self::/.test(part));
+  const role = /^role=([A-Za-z]+)/.exec(named[named.length - 1] || "");
+  const byName = /^role=[A-Za-z]+\[name=(["'])(.*)\1\]$/s.exec(last);
+  const byText = /^text=(?!["'])(.+)$/s.exec(last);
+  const wanted = explicit ? null : byName ? byName[2] : byText ? byText[1].trim() : null;
+  const plain = (text) => String(text == null ? "" : text).replace(/\s+/g, " ").trim().toLowerCase();
+  const nameOf = (el) => (byName ? ardiaBrowse.accessibleText(el) : el.innerText != null ? el.innerText : el.textContent);
+  const same = wanted === null || pool.length < 2 ? [] : pool.filter((el) => plain(nameOf(el)) === plain(wanted));
+  const found = same.length ? same : pool;
+  if (elements) return found;
+  return [found.length, same.length ? "exact" : wanted === null ? "match" : "partial", wanted, role ? role[1].toLowerCase() : null];
+}

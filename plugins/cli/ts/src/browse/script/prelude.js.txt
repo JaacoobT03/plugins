@@ -725,7 +725,7 @@
       return answer;
     };
     const pCall = (argv, options, timeoutMs = null) =>
-      request("call", bind({ argv: argv.flat().map(String), light: true, receipt: Boolean(options && options.receipt), ...(timeoutMs === null ? {} : { timeout_ms: timeoutMs }) })).then(track);
+      request("call", bind({ argv: argv.flat().map(String), light: true, oneMatch: true, receipt: Boolean(options && options.receipt), ...(timeoutMs === null ? {} : { timeout_ms: timeoutMs }) })).then(track);
     const pCallWith = (argv, extra) => request("call", bind({ argv: argv.flat().map(String), ...(extra ? { options: extra } : {}) })).then(track);
     const pBrowse = (...argv) => request("call", bind({ argv: argv.flat().map(String) })).then(track);
     const pAbsolute = (url) => absoluteOn(url, pBrowse);

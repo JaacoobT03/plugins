@@ -19,7 +19,7 @@ import { type Report } from "../changes/report.ts";
 import { BrowseError, ConnectionLost, Gated, OutcomeUnknown, Usage } from "../daemon-errors.ts";
 import { Result } from "../daemon/render.ts";
 import { inputOf } from "../input/input.ts";
-import { COMMANDS_FETCH_BYTES, COMMANDS_PAGE_TEXT_MARK } from "../js/index.ts";
+import { ACTIONS_ONE_MATCH, COMMANDS_FETCH_BYTES, COMMANDS_PAGE_TEXT_MARK } from "../js/index.ts";
 import { flag } from "../metrics.ts";
 import { parseRef } from "../state/refs.ts";
 import type { Element, Page } from "../state/page.ts";
@@ -32,7 +32,8 @@ import * as temptabs from "../state/temptabs.ts";
 import type { Ctx } from "./ctx.ts";
 import { hooks, register } from "./index.ts";
 import { leadingSelector, need, parse, SELECTOR_ALIAS, SELECTOR_FLAG, withSelector } from "./parse.ts";
-import { resolveWithin, WITHIN_FLAG } from "./find-act.ts";
+import { ambiguousMatch, listAmbiguous, MAX_LISTED, resolveWithin, WITHIN_FLAG } from "./find-act.ts";
+import { ROLE_NAMES } from "../snapshot/tree.ts";
 import { tracksBorrowedNav } from "./borrowed.ts";
 import { formatG, groupThousands, parseFloatText } from "../../util/numbers.ts";
 import { joinedWords } from "../../util/space.ts";
@@ -110,10 +111,36 @@ function withinOf(options: Record<string, unknown>): string | null {
   return within;
 }
 
+async function oneMatch(ctx: Ctx, page: Page, selector: string, element: Element): Promise<Element> {
+  if (parseRef(selector) !== null) return element;
+  const frame = (ctx.state.frameFor(page) || page.mainFrame) as string;
+  let summary: unknown;
+  try {
+    summary = await page.call(ACTIONS_ONE_MATCH, [selector, false], { frame, read: true });
+  } catch (error) {
+    if (error instanceof BrowseError && error.code === "page_script_error") return element;
+    throw error;
+  }
+  if (!Array.isArray(summary)) return element;
+  const [count, how, wanted, role] = summary as [number, string, string | null, string | null];
+  if (count < 2 && how !== "exact") return element;
+  const remote = await page.call(ACTIONS_ONE_MATCH, [selector, true], { frame, byValue: false, read: true });
+  const found = await page.elementsFrom(remote, frame, selector, MAX_LISTED);
+  if (count < 2) return found[0] ?? element;
+  const shown = role === null ? "element" : (ROLE_NAMES[role] ?? role);
+  const listed = await listAmbiguous(ctx, page, found, role === null ? "" : shown, new Map());
+  const more = count > listed.length ? ` (and ${count - listed.length} more)` : "";
+  const named = role === null ? ["show exactly", "contain the text"] : ["are named exactly", "have names containing"];
+  const said = wanted === null ? `match ${selector.length > 60 ? "this locator" : `"${selector}"`}` : `${how === "exact" ? named[0] : named[1]} "${wanted}"`;
+  const fix = how === "partial" ? "Use the full name, .first(), .last() or .nth(n), or one of their refs" : "Use .first(), .last() or .nth(n), or one of their refs";
+  throw ambiguousMatch(`${count} ${shown}s ${said}${more}`, ctx.command === "click" || ctx.command === "dblclick" ? "clicked" : "done", fix, shown, listed);
+}
+
 export async function resolve(ctx: Ctx, selector: string, explicitSelector = false, within: string | null = null): Promise<[Page, Element]> {
   const reading = CHECKS_PRESENCE.has(ctx.command);
   if (!reading) await refuseIfDialogFor(ctx.state, selector, `\`${ctx.command}\``);
-  const [page, element] = within !== null ? await resolveWithin(ctx, selector, within) : await located(ctx, selector, reading ? 0 : ctx.appearWait(APPEAR_WAIT), explicitSelector);
+  const [page, found] = within !== null ? await resolveWithin(ctx, selector, within) : await located(ctx, selector, reading ? 0 : ctx.appearWait(APPEAR_WAIT), explicitSelector);
+  const element = ctx.options["one_match"] && within === null && !reading ? await oneMatch(ctx, page, selector, found) : found;
   if (!reading) await guardDrift(page, element, selector, ctx.command);
   return [page, element];
 }
